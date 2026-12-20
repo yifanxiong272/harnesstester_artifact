@@ -6,7 +6,7 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from augment.python.strategy import DEFAULT_STRATEGY, is_contract_directed
+from augment.python.strategy import DEFAULT_STRATEGY, allows_context, uses_guidance
 
 TEMPLATE_ROOT = Path(__file__).resolve().parents[1] / "templates"
 
@@ -16,7 +16,8 @@ def render_coverage_segment_prompt(
 ) -> str:
     """Render the direct-generation prompt for one coverage segment."""
 
-    directed = is_contract_directed(strategy)
+    directed = uses_guidance(strategy)
+    retrieval = allows_context(strategy)
     return render_template(
         "frozen_coverage_segment_prompt.md",
         value_guidance=(
@@ -40,12 +41,12 @@ def render_coverage_segment_prompt(
             "If an exact constructor, fixture, collaborator, or mock contract is "
             "missing, first return one context request batch. Otherwise return a "
             "test proposal directly."
-            if directed
+            if retrieval
             else "Return a test proposal directly."
         ),
         response_instruction=(
             "Return only one JSON object in one of these forms."
-            if directed
+            if retrieval
             else "Return only one JSON object."
         ),
         context_request_schema=(
@@ -67,7 +68,7 @@ def render_coverage_segment_prompt(
 ```
 
 """
-            if directed
+            if retrieval
             else ""
         ),
         packet_json=json.dumps(packet, indent=2, sort_keys=True),
@@ -85,14 +86,14 @@ def render_coverage_segment_feedback_prompt(
 ) -> str:
     """Render the only repair message allowed in a segment conversation."""
 
-    directed = is_contract_directed(strategy)
-    if not directed:
+    retrieval = allows_context(strategy)
+    if not retrieval:
         context_request_limit = 0
     return render_template(
         "frozen_coverage_segment_feedback_prompt.md",
         diagnosis_context=(
             "measured failure and exact project context"
-            if directed
+            if retrieval
             else "measured feedback"
         ),
         feedback_json=json.dumps(feedback, indent=2, sort_keys=True),
@@ -100,7 +101,7 @@ def render_coverage_segment_feedback_prompt(
             "\nProject-local traceback context:\n```json\n"
             + json.dumps(traceback_context, indent=2, sort_keys=True)
             + "\n```\n"
-            if directed
+            if retrieval
             else ""
         ),
         context_request_instruction=(

@@ -46,6 +46,8 @@ def validate_run_inputs(snapshot: dict[str, Any], options: RunOptions) -> None:
         raise SystemExit("time budget must be finite")
     if options.time_budget_seconds < 0 or options.repair_context_requests < 0:
         raise SystemExit("time budget and context request limit must be non-negative")
+    if options.queue_sweeps < 0:
+        raise SystemExit("queue sweeps must be non-negative (0 = no limit)")
     if snapshot.get("project") != options.project:
         raise SystemExit("snapshot project does not match the selected project")
     if not options.project_root.is_dir():
@@ -75,6 +77,11 @@ def execute_sample(context: RunContext, sample: SampleContext) -> dict[str, Any]
         http.client.HTTPException,
     ) as exc:
         return failed_round_row(sample, exc)
+
+
+def more_sweeps(options: RunOptions, sweep: int) -> bool:
+    """Whether another sweep over the target queue is allowed after `sweep`."""
+    return options.queue_sweeps == 0 or sweep < options.queue_sweeps
 
 
 def failed_round_row(sample: SampleContext, error: Exception) -> dict[str, Any]:
@@ -125,6 +132,7 @@ def run_augment(*, snapshot: dict[str, Any], options: RunOptions) -> Path:
         started = time.perf_counter()
         write_progress(context, snapshot, rows, checkpoints, "running", 0.0)
         cursor = 0
+        sweep = 1
         stop_reason = "round_limit"
         for round_index in range(1, options.rounds + 1):
             elapsed = time.perf_counter() - started
@@ -135,6 +143,14 @@ def run_augment(*, snapshot: dict[str, Any], options: RunOptions) -> Path:
             objective, next_cursor, _ = next_residual_segment(
                 objectives, snapshot, start=cursor
             )
+            round_sweep = sweep
+            if objective is None and cursor > 0 and more_sweeps(options, sweep):
+                # End of the queue: start the next sweep with the targets that still
+                # have uncovered code, in the same fixed order.
+                objective, next_cursor, _ = next_residual_segment(
+                    objectives, snapshot, start=0
+                )
+                round_sweep = sweep + 1
             if objective is None:
                 stop_reason = "target_exhausted"
                 break
@@ -150,8 +166,10 @@ def run_augment(*, snapshot: dict[str, Any], options: RunOptions) -> Path:
             round_started = time.perf_counter()
             started_at = datetime.now(timezone.utc).isoformat()
             row = execute_sample(context, sample)
+            row["queue_sweep"] = round_sweep
             if row.get("status") != "model_failed":
                 cursor = next_cursor
+                sweep = round_sweep
             coverage_path = row.get("accepted_coverage_path")
             if row.get("status") == "accepted" and coverage_path:
                 update_snapshot(snapshot, read_json(Path(coverage_path)))

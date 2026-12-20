@@ -23,17 +23,25 @@ python3 run.py augment --project my-project \
 | --- | --- |
 | `--rounds N` | Limit generation rounds; default `1` without a time budget. |
 | `--time-budget-seconds N` | Limit run time; target exhaustion can end a run earlier. |
+| `--queue-sweeps N` | Passes over the fixed target queue; default `1` (each target once, as in the paper). With `N > 1`, or `0` for no limit, later passes revisit targets that still have uncovered code until the round or time budget ends. |
 | `--project-root PATH` | Override the checkout path; inputs must match that checkout. |
 | `--python-bin PATH` | Python only: override the test interpreter. |
-| `--repair-context-requests N` | Allow up to N requested context items during repair; default `0`. |
+| `--repair-context-requests N` | Allow up to N requested context items during repair; default `0`, `1` in the paper. |
 | `--out-root PATH` | Output parent directory. |
 | `--run-id NAME` | Name this run. |
 
 Python may finish its active round after the time budget; TypeScript also bounds active calls by the remaining time.
 
-## Contract-Agnostic
+## Strategies
 
-Add `--strategy contract_agnostic` to the Augment command.
+Select a variant with `--strategy`. Use `--repair-context-requests 1` for the study runs with retrieval enabled.
+
+| Strategy | Guidance | Retriever | Acceptance |
+| --- | --- | --- | --- |
+| `contract_directed` (default) | Yes | Yes | Passing subset |
+| `guidance_only` | Yes | No | Whole proposal |
+| `retriever_only` | No | Yes | Whole proposal |
+| `contract_agnostic` | No | No | Whole proposal |
 
 ## Outputs
 

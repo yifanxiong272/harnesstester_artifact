@@ -17,9 +17,9 @@ const python = process.env.ARTIFACT_TEST_PYTHON;
 const nodeModules = process.env.ARTIFACT_TEST_NODE_MODULES;
 
 for (const { language, strategy } of ["python", "typescript"].flatMap(language =>
-  ["contract_directed", "contract_agnostic"].map(strategy => ({ language, strategy })),
+  ["contract_directed", "contract_agnostic", "guidance_only", "retriever_only"].map(strategy => ({ language, strategy })),
 )) {
-  test(`standalone ${language} ${strategy} command shares default acceptance`, {
+  test(`standalone ${language} ${strategy} applies its acceptance policy to a mixed candidate`, {
     skip: language === "python" ? !python : !nodeModules,
   }, async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "artifact-augment-cli-"));
@@ -111,22 +111,23 @@ for (const { language, strategy } of ["python", "typescript"].flatMap(language =
     await run(python || "python3", args, { cwd: root, env, timeout: 60000 });
     const runDir = path.join(output, "runs/cli");
     const rows = JSON.parse(fs.readFileSync(path.join(runDir, "results.json")));
-    assert.equal(rows[0].status, "accepted", JSON.stringify(rows));
+    const keepSubset = strategy === "contract_directed";
+    assert.equal(rows[0].status, keepSubset ? "accepted" : "validation_failed", JSON.stringify(rows));
     const progress = JSON.parse(fs.readFileSync(path.join(runDir, "progress.json")));
     assert.equal(progress.strategy, strategy);
-    assert.equal(progress.acceptance_policy, "passing_subset");
+    assert.equal(progress.acceptance_policy, keepSubset ? "passing_subset" : "candidate_atomic");
     if (language === "python") {
-      assert.equal(rows[0].accepted_nodeids.length, 1);
+      assert.equal(rows[0].accepted_nodeids.length, keepSubset ? 1 : 0);
       assert.equal(rows[0].rejected_nodeids.length, 1);
     } else {
-      assert.ok(rows[0].accepted_units.length > 0);
+      assert.equal(rows[0].accepted_units.length > 0, keepSubset);
       assert.ok(rows[0].rejected_units.length > 0);
       for (const unit of rows[0].accepted_units) {
         assert.match(unit.test_name, /^paths/u);
       }
     }
     assert.ok(calls > 0);
-    assert.ok(fs.existsSync(path.join(runDir, "accepted/files")));
+    assert.equal(fs.existsSync(path.join(runDir, "accepted/files")), keepSubset);
     assert.equal(fs.existsSync(path.join(runDir, "workspaces")), false);
     assert.equal(fs.existsSync(path.join(copy, "src/probe")), false);
     assert.equal(fs.existsSync(path.join(copy, "src/llm_dependent")), false);

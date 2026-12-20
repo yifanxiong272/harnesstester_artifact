@@ -25,6 +25,27 @@ def test_study_results_directory_layout():
     }
 
 
+def test_ldh_samples():
+    projects = {r["commit"]: r["project"] for r in rows("subjects.csv")}
+    seen = set()
+    for name in ("ldh_precision_sample", "non_ldh_sample"):
+        records = rows(f"rq1/{name}.csv")
+        assert set(records[0]) == {"source_url", "label"}
+        counts = Counter()
+        for row in records:
+            url = row["source_url"]
+            assert url not in seen and row["label"] in {"LDH", "non-LDH"}
+            seen.add(url)
+            match = re.fullmatch(r"https://github\.com/[^/]+/[^/]+/blob/([0-9a-f]{40})/(.+)#L(\d+)(?:-L(\d+))?", url)
+            assert match, url
+            commit, file, start, end = match.groups()
+            project = projects[commit]
+            source = RESULTS.parent / "resources/subjects" / project / file
+            assert 1 <= int(start) <= int(end or start) <= len(source.read_bytes().splitlines())
+            counts[project] += 1
+        assert counts == dict.fromkeys(projects.values(), 50)
+
+
 def test_public_discovery_records_and_issue_links():
     roots = rows("rq4/roots.csv")
     assert set(roots[0]) == {
@@ -35,8 +56,8 @@ def test_public_discovery_records_and_issue_links():
     assert Counter(row["classification"] for row in roots) == {
         "NEW": 85, "PREVIOUSLY_KNOWN": 34,
     }
-    assert sum(row["confirmed"] == "true" for row in roots) == 68
-    assert sum(row["fix_progress"] == "true" for row in roots) == 64
+    assert sum(row["confirmed"] == "true" for row in roots) == 70
+    assert sum(row["fix_progress"] == "true" for row in roots) == 63
     for row in roots:
         assert row["title"] and row["root_id"].startswith(row["project"] + "_")
         reported = row["classification"] == "NEW" and row["project"] != "roo-code"
@@ -49,6 +70,7 @@ def test_public_discovery_records_and_issue_links():
     issues = rows("rq4/submitted_issues.csv")
     assert set(issues[0]) == {"root_id", "project", "issue_number", "issue_url", "state", "state_reason"}
     assert len(issues) == len({row["issue_url"] for row in issues}) == 74
+    assert Counter(row["state"] for row in issues) == {"open": 34, "closed": 40}
     for row in issues:
         root = by_id[row["root_id"]]
         assert root["project"] == row["project"] and root["classification"] == "NEW"
@@ -195,6 +217,42 @@ def test_rq1_mutation_outcomes():
         assert sum(int(row[field]) for field in (
             "killed", "survived", "no_coverage", "timeout_crash",
         )) == int(row["denominator"])
+
+
+def test_additional_augment_measurements():
+    coverage = {r["project"]: r for r in rows("rq1/coverage.csv") if r["scope"] == "ldh"}
+    mutation = {r["project"]: r for r in rows("rq1/mutation.csv")}
+    for folder, size in (("backbones", 120), ("ablation", 360)):
+        records = rows(f"rq3/{folder}/coverage.csv")
+        assert len(records) == size
+        for row in records:
+            base = coverage[row["project"]]
+            metric = row["metric"].removeprefix("ldh_")
+            assert row["denominator"] == base["total_" + metric]
+            assert int(row["covered"]) - int(base["covered_" + metric]) == int(row["delta"])
+
+    repeats = rows("rq3/repeats.csv")
+    assert Counter(r["project"] for r in repeats) == dict.fromkeys(coverage, 6)
+    assert len({(r["project"], r["method"], r["run"]) for r in repeats}) == 60
+    for row in repeats:
+        base = coverage[row["project"]]
+        assert row["run"] in {"2", "3"}
+        for metric in ("lines", "branches"):
+            key = "covered_" + metric
+            assert int(base[key]) <= int(row[key]) <= int(base["total_" + metric])
+
+    budgets = rows("rq3/budgets.csv")
+    assert len({(r["project"], r["method"], r["unit"], r["cap"]) for r in budgets}) == len(budgets) == 250
+    for row in budgets:
+        if row["used"]:
+            assert 0 <= float(row["used"]) <= float(row["cap"])
+        else:
+            assert not any(row[k] for k in ("added_lines", "added_branches", "additional_killed"))
+
+    for row in rows("rq3/backbones/mutation.csv"):
+        base = mutation[row["project"]]
+        assert row["denominator"] == base["denominator"]
+        assert int(row["killed"]) - int(base["killed"]) == int(row["additional_killed"])
 
 
 def test_augment_figure_set_and_test_metadata():

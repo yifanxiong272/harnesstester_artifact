@@ -85,7 +85,7 @@ Use the project's Vitest configuration and the same coverage provider for collec
 
 ## Model Access
 
-For Augment and Probe, set `OPENAI_API_KEY` in the environment or in a private file passed through `--env-file`; [.env.example](.env.example) shows the format. Select the model with `--model`, for example `--model gpt-5-mini`. Use `OPENAI_BASE_URL` for an OpenAI-compatible endpoint.
+For Augment and Probe, set `OPENAI_API_KEY` in the environment or in a private file passed through `--env-file`; [.env.example](.env.example) shows the format. Select the model with `--model`, for example `--model gpt-5-mini`. Use `OPENAI_BASE_URL` for an OpenAI-compatible endpoint. For OpenRouter, set `OPENROUTER_API_KEY` and add `--provider openrouter` with an OpenRouter model ID, for example `--model deepseek/deepseek-v4-pro-0813`. To add request fields such as reasoning settings, set `LLM_EXTRA_BODY` to a JSON object, for example `LLM_EXTRA_BODY={"reasoning":{"enabled":false}}`; it cannot set `model` or `messages`.
 
 ## Probe Checkout Setup
 

@@ -8,7 +8,7 @@ import {
   coverageContinuationMessage,
   renderCoverageTargetPrompt,
 } from "../prompt/prompts.mjs";
-import { isContractDirected } from "../strategy.mjs";
+import { allowsContext } from "../strategy.mjs";
 import {
   emptyCoverageDelta,
   mergeCoverageDelta,
@@ -78,8 +78,8 @@ function passRecord(pass, attempt, startedAt, firstCallIndex, lastCallIndex) {
  * one deterministic context request, and at most one repair across all passes.
  */
 export async function runCoverageTarget(context) {
-  const contractDirected = isContractDirected(context.strategy);
-  if (!contractDirected) context = { ...context, repairContextRequests: 0 };
+  const contextAllowed = allowsContext(context.strategy);
+  if (!contextAllowed) context = { ...context, repairContextRequests: 0 };
   ensureDir(context.sampleDir);
   const seed = measureSeedCoverage(context);
   if (seed.status !== "passed") {
@@ -121,7 +121,7 @@ export async function runCoverageTarget(context) {
   const passes = [];
   const aggregateCoverage = emptyCoverageDelta();
   const targetLines = new Set();
-  let contextRequestAvailable = contractDirected;
+  let contextRequestAvailable = contextAllowed;
   let repairAvailable = true;
   let generalCoverage = context.generalCoverage;
   let targetCoverage = seed.coverage;

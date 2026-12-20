@@ -8,6 +8,7 @@ import { loadModelEnv } from "../typescript/run/client.mjs";
 import { parseAugmentArgs, runAugmentCli } from "../typescript/run_cli.mjs";
 import { runCoverageModelBacked } from "../typescript/run/workflow.mjs";
 import { projectFixture } from "./typescript_fixture.mjs";
+import { acceptancePolicyFor } from "../typescript/strategy.mjs";
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "artifact-augment-input-"));
@@ -131,4 +132,11 @@ test("the checkout's parent is a valid external output directory", async (t) => 
   assert.equal(result.rows.length, 0);
   assert.equal(fs.existsSync(path.join(result.runDir, "workspaces")), false);
   assert.deepEqual(fs.readdirSync(path.join(project, "test")), ["seed.test.ts"]);
+});
+
+test("contract-agnostic runs accept candidates atomically", () => {
+  assert.equal(acceptancePolicyFor(), "passing_subset");
+  assert.equal(acceptancePolicyFor("contract_directed"), "passing_subset");
+  assert.equal(acceptancePolicyFor("contract_agnostic"), "candidate_atomic");
+  assert.throws(() => acceptancePolicyFor("other"), /Unknown augmentation strategy/u);
 });

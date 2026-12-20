@@ -28,7 +28,7 @@ from augment.python.run.candidate import (
     validate_candidate,
 )
 from augment.python.run.runtime import RunContext, SampleContext
-from augment.python.strategy import is_contract_directed
+from augment.python.strategy import allows_context
 from common.utils.python.json_io import write_json
 
 TEST_COMMAND = ("python", "-m", "pytest", "-q", "<generated-nodeid-or-file>")
@@ -42,7 +42,7 @@ def run_coverage_segment(context: RunContext, sample: SampleContext) -> dict[str
     """
 
     packet = build_segment_packet(context, sample)
-    contract_directed = is_contract_directed(context.options.strategy)
+    context_allowed = allows_context(context.options.strategy)
     prompt = render_coverage_segment_prompt(packet, strategy=context.options.strategy)
     sample.sample_dir.mkdir(parents=True, exist_ok=True)
     write_json(sample.sample_dir / "packet.json", packet)
@@ -54,9 +54,9 @@ def run_coverage_segment(context: RunContext, sample: SampleContext) -> dict[str
     try:
         response = complete_conversation(context, sample, messages, call_index=1)
         if response["action"] == "request_context":
-            if not contract_directed:
+            if not context_allowed:
                 raise SystemExit(
-                    "context requests are disabled in contract_agnostic mode"
+                    "context requests are disabled for this strategy"
                 )
             retrieved = resolve_context(
                 response["requests"],
@@ -87,7 +87,7 @@ def run_coverage_segment(context: RunContext, sample: SampleContext) -> dict[str
         return persist_accepted(context, row)
 
     repair_dir = sample.sample_dir / "repair"
-    traceback_context = traceback_for_repair(context, row) if contract_directed else []
+    traceback_context = traceback_for_repair(context, row) if context_allowed else []
     feedback = segment_feedback(sample.objective, row)
     failure_packet = {
         "failure": feedback,

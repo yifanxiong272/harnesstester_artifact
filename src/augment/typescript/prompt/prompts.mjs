@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { exportSurfaceForFile, projectSourceFile } from "./context.mjs";
-import { DEFAULT_STRATEGY, isContractDirected } from "../strategy.mjs";
+import { DEFAULT_STRATEGY, allowsContext, usesGuidance } from "../strategy.mjs";
 import {
   TOP_LEVEL_SUITE_ID,
   targetBinding,
@@ -176,16 +176,16 @@ export function coverageContinuationMessage({
   testNameSuffix,
   strategy = DEFAULT_STRATEGY,
 }) {
-  const directed = isContractDirected(strategy);
+  const retrieval = allowsContext(strategy);
   const contextInstruction =
-    directed && contextRequestAvailable
+    retrieval && contextRequestAvailable
       ? "One deterministic context request batch remains available."
       : "Do not request more context.";
   return [
     "Continue coverage-guided augmentation for the same source file and seed harness.",
     "Do not repeat accepted tests. First cover source behavior families that no accepted test exercises; only then add another variant of an already covered behavior. Propose independent tests for distinct behaviors or outcomes among the remaining ordinary coverage gaps. Return four units when at least four distinct remaining behaviors are testable; otherwise return one unit per testable behavior, up to four.",
     contextInstruction,
-    directed
+    retrieval
       ? "Return the same request_context or propose_test JSON contract used above. Every new static test name must end with the new test_name_suffix."
       : "Return the same propose_test JSON contract used above. Every new static test name must end with the new test_name_suffix.",
     JSON.stringify(
@@ -206,7 +206,8 @@ export function renderCoverageTargetPrompt(
   packet,
   strategy = DEFAULT_STRATEGY,
 ) {
-  const directed = isContractDirected(strategy);
+  const directed = usesGuidance(strategy);
+  const retrieval = allowsContext(strategy);
   return [
     "Generate deterministic TypeScript/Vitest tests that increase coverage of the selected source file.",
     "",
@@ -223,7 +224,7 @@ export function renderCoverageTargetPrompt(
       "Do not use live models, networks, external services, or real API keys.",
     "",
     "Extend the provided seed test harness without modifying the original file. Choose exactly one suite_id listed in seed_test.suites; generated units are inserted at the end of that suite so they can reuse its lexical fixtures, hooks, helpers, imports, and mocks. Existing seed test registrations are omitted from each generated sibling, so append_code must not depend on state created inside an existing test callback. Access only target names listed in export_surface.exports; other declarations visible in source_context may be private." +
-      (directed
+      (retrieval
         ? " If an exact constructor, fixture, collaborator, export, or mock contract is missing, return one context request batch. Otherwise propose tests directly."
         : " Propose tests directly."),
     "",
@@ -231,7 +232,7 @@ export function renderCoverageTargetPrompt(
     `Prefer seed_test.target_bindings and the seed's existing helpers when its current mocks already expose the required behavior. Otherwise use ${packet.output_contract.target_binding} to access target exports through an injected static namespace. If the test needs a new dependency mock or must bypass a seed mock of the target, do not use that static namespace: register the mock, then destructure exports directly from the module namespace returned by await ${packet.output_contract.target_loader}(), for example const { exportedName } = await ${packet.output_contract.target_loader}();. The loader does not return an object with an exports property. Choose exactly one target-access path per test. Do not add a direct import of the selected source module.`,
     `The generated test is a sibling copy of the seed test, so its relative imports resolve from the same directory. source_imports gives the exact generated_test_specifier for every source dependency. Each append_code must be exactly one top-level it/test registration; place all fixtures, helpers, and ${packet.output_contract.vitest_namespace}.vi.doMock(specifier, factory) calls inside that test callback before the target loader. Never call ${packet.output_contract.vitest_namespace}.doMock or add hoisted mock calls.`,
     "",
-    ...(directed
+    ...(retrieval
       ? [
           "Return only one JSON object. Context may be requested once:",
           JSON.stringify(
@@ -297,8 +298,9 @@ export function repairMessage(
   traceback,
   contextRequestLimit = 0,
 ) {
-  const directed = isContractDirected(context.strategy);
-  if (!directed) contextRequestLimit = 0;
+  const directed = usesGuidance(context.strategy);
+  const retrieval = allowsContext(context.strategy);
+  if (!retrieval) contextRequestLimit = 0;
   const generatedDirectory = path.posix.dirname(context.generatedTestPreview);
   const namespace = vitestNamespace(context.objective.seed_test);
   const binding = targetBinding(
@@ -325,7 +327,7 @@ export function repairMessage(
       ? `If an exact missing contract prevents a sound repair, you may instead return one request_context batch containing at most ${contextRequestLimit} item(s).`
       : "Repair-time context requests are disabled.";
   return [
-    `${repairInstruction} First diagnose the root cause from ${directed ? "the measured failure and project frames" : "the measured feedback"}. ${requestInstruction}`,
+    `${repairInstruction} First diagnose the root cause from ${retrieval ? "the measured failure and project frames" : "the measured feedback"}. ${requestInstruction}`,
     directed
       ? "Keep working setup, correct the validation failure or measured file-coverage gap, and preserve exact mock contracts."
       : "Keep working setup and correct the validation failure or measured file-coverage gap.",
@@ -347,7 +349,7 @@ export function repairMessage(
       null,
       2,
     ),
-    ...(directed
+    ...(retrieval
       ? [
           "",
           "Project-local traceback context:",

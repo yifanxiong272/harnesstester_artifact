@@ -172,3 +172,24 @@ test("prepared input path checks match both formal loaders", { skip: !formal }, 
     }
   }
 });
+
+test("LLM_EXTRA_BODY adds request fields without replacing the conversation", () => {
+  const messages = [{ role: "user", content: "question" }];
+  assert.deepEqual(settings.completionPayload("m", messages, "openrouter", {}), {
+    model: "m", messages, response_format: { type: "json_object" },
+  });
+  const env = { LLM_EXTRA_BODY: '{"reasoning":{"enabled":false}}', LLM_MAX_TOKENS: "8" };
+  assert.deepEqual(settings.completionPayload("m", messages, "openrouter", env), {
+    model: "m", messages, response_format: { type: "json_object" }, max_tokens: 8,
+    reasoning: { enabled: false },
+  });
+  for (const [raw, message] of [
+    ["{", /not valid JSON/u], ["[1]", /must be a JSON object/u], ["null", /must be a JSON object/u],
+    ['{"model":"other","messages":[]}', /cannot set messages, model/u],
+  ]) {
+    assert.throws(
+      () => settings.completionPayload("m", messages, "openrouter", { LLM_EXTRA_BODY: raw }),
+      (error) => message.test(error.message) && error.retryable === false,
+    );
+  }
+});

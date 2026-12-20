@@ -1,6 +1,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { readJson } from "./json.mjs";
+import { DEFAULT_STRATEGY, acceptancePolicyFor } from "./strategy.mjs";
 
 const OPTIONS = {
   project: { type: "string" },
@@ -10,10 +11,11 @@ const OPTIONS = {
   "out-root": { type: "string" },
   rounds: { type: "string", default: "1" },
   "time-budget-seconds": { type: "string", default: "0" },
+  "queue-sweeps": { type: "string", default: "1" },
   "run-id": { type: "string" },
   provider: { type: "string", default: "openai" },
   model: { type: "string" },
-  strategy: { type: "string", default: "contract_directed" },
+  strategy: { type: "string", default: DEFAULT_STRATEGY },
   "env-file": { type: "string" },
   "timeout-seconds": { type: "string", default: "600" },
   "repair-context-requests": { type: "string", default: "0" },
@@ -63,12 +65,14 @@ export async function runAugmentCli({
     runId: values["run-id"],
     rounds: Number(values.rounds),
     timeBudgetSeconds: Number(values["time-budget-seconds"]),
+    queueSweeps: Number(values["queue-sweeps"]),
     provider: values.provider,
     model: values.model,
     envFile: values["env-file"],
     timeoutSeconds: Number(values["timeout-seconds"]),
     repairContextRequests: Number(values["repair-context-requests"]),
     strategy: values.strategy,
+    acceptancePolicy: acceptancePolicyFor(values.strategy),
     measureTestFileCoverage,
     validateGeneratedTest,
     testPackages,

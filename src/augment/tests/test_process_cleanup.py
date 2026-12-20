@@ -198,10 +198,36 @@ def test_timeout_drain_is_bounded(tmp_path, monkeypatch):
 
     proc = stub_process(monkeypatch, communicate)
     monkeypatch.setattr(validate, "terminate_process_tree", lambda *args, **kwargs: None)
-    with pytest.raises(subprocess.TimeoutExpired) as caught:
-        validate.run_command(["fixture"], cwd=tmp_path, timeout=2)
-    assert caught.value.timeout == 1
+    result = validate.run_command(["fixture"], cwd=tmp_path, timeout=2)
+    assert result == {"cmd": ["fixture"], "exit_code": None, "output_tail": "", "timed_out": True}
     assert timeouts == [2, 1]
+    assert proc.stdout.closed
+
+
+def test_slow_exit_after_timeout_is_recorded_as_timeout(tmp_path, monkeypatch):
+    def communicate(timeout):
+        raise subprocess.TimeoutExpired(["fixture"], timeout)
+
+    def cleanup(proc, force):
+        assert force
+        raise subprocess.TimeoutExpired(["fixture"], 1)
+
+    proc = stub_process(monkeypatch, communicate)
+    monkeypatch.setattr(validate, "terminate_process_tree", cleanup)
+    result = validate.run_command(["fixture"], cwd=tmp_path, timeout=2)
+    assert result == {"cmd": ["fixture"], "exit_code": None, "output_tail": "", "timed_out": True}
+    assert proc.stdout.closed
+
+
+def test_cleanup_timeout_after_success_is_not_hidden(tmp_path, monkeypatch):
+    proc = stub_process(monkeypatch, lambda **kwargs: ("done", None))
+
+    def cleanup(*args, **kwargs):
+        raise subprocess.TimeoutExpired(["fixture"], 1)
+
+    monkeypatch.setattr(validate, "terminate_process_tree", cleanup)
+    with pytest.raises(subprocess.TimeoutExpired):
+        validate.run_command(["fixture"], cwd=tmp_path, timeout=2)
     assert proc.stdout.closed
 
 

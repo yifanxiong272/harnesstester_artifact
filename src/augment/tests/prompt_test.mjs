@@ -68,19 +68,24 @@ for (const kind of [
   });
 }
 
-for (const strategy of ["contract_directed", "contract_agnostic"]) {
+for (const strategy of ["contract_directed", "contract_agnostic", "guidance_only", "retriever_only"]) {
+  const guidance = strategy === "contract_directed" || strategy === "guidance_only";
+  const retrieval = strategy === "contract_directed" || strategy === "retriever_only";
   for (const limit of [0, 3]) {
     test(`context request controls: ${strategy}/${limit}`, () => {
       const initial = renderCoverageTargetPrompt(packet, strategy);
       const repair = repairMessage({ ...context, strategy }, row, failure, [], limit);
-      assert.equal(initial.includes('"action": "request_context"'), strategy === "contract_directed");
-      const enabled = strategy === "contract_directed" && limit > 0;
+      assert.equal(initial.includes("Prioritize behavior directly"), guidance);
+      assert.equal(initial.includes('"action": "request_context"'), retrieval);
+      assert.equal(repair.includes("Project-local traceback context"), retrieval);
+      const enabled = retrieval && limit > 0;
       assert.equal(repair.includes('"action": "request_context"'), enabled);
       assert.ok(repair.includes(enabled
         ? `at most ${limit} item(s)`
         : "Repair-time context requests are disabled."));
     });
 
+    if (guidance !== retrieval) continue;
     test(`prompt reference differs only in repair schema: ${strategy}/${limit}`, { skip: !formal }, () => {
       assert.equal(renderCoverageTargetPrompt(packet, strategy), formal.renderCoverageTargetPrompt(packet, strategy));
       const options = { ...context, strategy };

@@ -116,11 +116,19 @@ def build_parser() -> argparse.ArgumentParser:
     aug.add_argument("--base-input", type=Path)
     aug.add_argument("--rounds", type=int, default=1)
     aug.add_argument("--time-budget-seconds", type=float, default=0.0)
+    aug.add_argument(
+        "--queue-sweeps",
+        type=int,
+        default=1,
+        help="sweeps over the target queue: 1 tries each target once (paper setting); "
+        "N > 1 or 0 (no limit) start again from the top of the queue for targets "
+        "that still have uncovered code, until the round or time budget ends",
+    )
     aug.add_argument("--timeout", type=int)
     aug.add_argument("--python-bin", type=Path)
     aug.add_argument(
         "--strategy",
-        choices=["contract_directed", "contract_agnostic"],
+        choices=["contract_directed", "contract_agnostic", "guidance_only", "retriever_only"],
         default="contract_directed",
     )
     aug.add_argument("--repair-context-requests", type=int, default=0)

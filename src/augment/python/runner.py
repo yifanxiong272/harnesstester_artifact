@@ -11,6 +11,7 @@ from augment.python.input.snapshot import build_initial_metric_snapshot
 from augment.python.run.client import load_env
 from augment.python.run.runtime import RunOptions
 from augment.python.run.workflow import run_augment as run_python
+from augment.python.strategy import acceptance_policy_for
 
 
 def run_augment(args: argparse.Namespace, config: dict[str, Any]) -> Path:
@@ -42,6 +43,7 @@ def run_augment(args: argparse.Namespace, config: dict[str, Any]) -> Path:
             run_id=args.run_id,
             rounds=args.rounds,
             time_budget_seconds=args.time_budget_seconds,
+            queue_sweeps=args.queue_sweeps,
             model=model,
             provider=args.provider,
             env=env,
@@ -54,6 +56,7 @@ def run_augment(args: argparse.Namespace, config: dict[str, Any]) -> Path:
             constraints=list(settings.get("constraints", [])),
             strategy=args.strategy,
             repair_context_requests=args.repair_context_requests,
+            acceptance_policy=acceptance_policy_for(args.strategy),
         ),
     )
     print(output)

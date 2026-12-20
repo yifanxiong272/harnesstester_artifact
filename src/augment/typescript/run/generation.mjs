@@ -8,7 +8,7 @@ import { generalCoverageForFile } from "../general_coverage.mjs";
 import { ensureDir, writeJson, writeText } from "../json.mjs";
 import { contextReply, repairMessage } from "../prompt/prompts.mjs";
 import { parseModelResponse } from "../prompt/proposal.mjs";
-import { isContractDirected } from "../strategy.mjs";
+import { allowsContext } from "../strategy.mjs";
 import {
   emptyAttempt,
   emptyCoverageDelta,
@@ -248,7 +248,7 @@ export async function runGenerationPass({
     const repairDir = path.join(context.sampleDir, "repair");
     ensureDir(repairDir);
     const failure = failureForRepair(initialAttempt.row);
-    const traceback = isContractDirected(context.strategy)
+    const traceback = allowsContext(context.strategy)
       ? tracebackContextFromFailure({
           projectRoot: context.currentRoot,
           failure,

@@ -99,7 +99,8 @@ def parse_json_object(content: str) -> dict[str, Any]:
         stripped = re.sub(r"\s*```$", "", stripped)
     try:
         data = json.loads(stripped)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
+        # Deeply nested model output exhausts the decoder's recursion limit; treat it as invalid JSON.
         raise SystemExit(f"proposal is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise SystemExit("proposal must be a JSON object")

@@ -49,7 +49,29 @@ export function completionPayload(model, messages, provider, env) {
     const field = provider === "openai" ? "max_completion_tokens" : "max_tokens";
     payload[field] = maxTokens;
   }
-  return payload;
+  return { ...payload, ...extraRequestBody(env) };
+}
+
+/** Return LLM_EXTRA_BODY, a JSON object of fields added to each model request. */
+export function extraRequestBody(env) {
+  const raw = String(env.LLM_EXTRA_BODY ?? "").trim();
+  if (!raw) return {};
+  const fail = (message) =>
+    Object.assign(new Error(message), { retryable: false });
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch (error) {
+    throw fail(`LLM_EXTRA_BODY is not valid JSON: ${error.message}`);
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw fail("LLM_EXTRA_BODY must be a JSON object");
+  }
+  const reserved = ["messages", "model"].filter((key) => Object.hasOwn(value, key));
+  if (reserved.length > 0) {
+    throw fail(`LLM_EXTRA_BODY cannot set ${reserved.join(", ")}`);
+  }
+  return value;
 }
 
 export function messageContent(response) {

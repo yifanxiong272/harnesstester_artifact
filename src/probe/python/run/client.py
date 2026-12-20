@@ -12,7 +12,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from common.model_settings import message_content as message_content, parse_env_file
+from common.model_settings import (
+    extra_request_body,
+    message_content as message_content,
+    parse_env_file,
+)
 from probe.python.run.deadline import limit_timeout
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -70,6 +74,7 @@ def chat_completion(
             {"role": "user", "content": prompt},
         ],
         "response_format": {"type": "json_object"},
+        **extra_request_body(env),
     }
     last_error: BaseException | None = None
     for attempt in range(retries + 1):

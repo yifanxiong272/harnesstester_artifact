@@ -4,16 +4,17 @@ import { performance } from "node:perf_hooks";
 
 import { DEFAULT_ACCEPTANCE_POLICY, isCandidateAtomic } from "../acceptance.mjs";
 import { loadModelEnv, providerAccess, sanitizeEnvForSubprocess } from "./client.mjs";
+import { extraRequestBody } from "../../../common/model_settings.mjs";
 import { writeJson } from "../json.mjs";
 import { createCurrentWorkspace, resolveOutputRoot } from "../materialize.mjs";
-import { rankCoverageFiles } from "../general_coverage.mjs";
+import { generalCoverageForFile, rankCoverageFiles } from "../general_coverage.mjs";
 import { buildCoverageTargetManifest } from "../input/coverage_targets.mjs";
 import { loadInputs } from "../input/snapshot.mjs";
 import { generatedTestFile } from "./attempt.mjs";
 import { runCoverageTarget } from "./coverage_target.mjs";
 import { finishTimer, startTimer, writeProgress } from "./report.mjs";
 import { loadTypeScript } from "../typescript_ast.mjs";
-import { DEFAULT_STRATEGY, isContractDirected } from "../strategy.mjs";
+import { DEFAULT_STRATEGY, allowsContext } from "../strategy.mjs";
 
 /** Execute one prepared project's fixed file queue within the active budget. */
 export async function runCoverageModelBacked({
@@ -33,6 +34,7 @@ export async function runCoverageModelBacked({
   strategy = DEFAULT_STRATEGY,
   acceptancePolicy = DEFAULT_ACCEPTANCE_POLICY,
   timeBudgetSeconds = 0,
+  queueSweeps = 1,
   completeModel = null,
 }) {
   if (
@@ -60,8 +62,11 @@ export async function runCoverageModelBacked({
   ) {
     throw new Error("time budget and context request limit must be non-negative");
   }
+  if (!Number.isInteger(queueSweeps) || queueSweeps < 0) {
+    throw new Error("queue sweeps must be a non-negative integer (0 = no limit)");
+  }
   isCandidateAtomic(acceptancePolicy);
-  if (!isContractDirected(strategy)) repairContextRequests = 0;
+  if (!allowsContext(strategy)) repairContextRequests = 0;
   const initial = loadInputs(baseInputFile);
   const { baseInput } = initial;
   if (projectRoot) baseInput.project_root = path.resolve(projectRoot);
@@ -72,6 +77,7 @@ export async function runCoverageModelBacked({
   const effectiveModel =
     model || modelEnv.LLM_MODEL || modelEnv.OPENAI_MODEL || "gpt-5-mini";
   providerAccess(provider, modelEnv);
+  extraRequestBody(modelEnv);
   const id = runId ?? new Date().toISOString().replace(/[:.]/gu, "-");
   if (
     typeof id !== "string" ||
@@ -134,6 +140,7 @@ export async function runCoverageModelBacked({
     const seedCoverageCache = new Map();
     let typescript = null;
     let cursor = 0;
+    let sweep = 1;
     started = performance.now();
     const remainingTimeMs = () =>
       timeBudgetSeconds <= 0
@@ -145,6 +152,15 @@ export async function runCoverageModelBacked({
       if (remainingTimeMs() <= 0) {
         stopReason = "time_budget";
         break;
+      }
+      // Later sweeps revisit only files that still have uncovered lines or branch outcomes.
+      if (sweep > 1) cursor = nextResidualTarget(manifest.targets, generalCoverage, cursor);
+      if (cursor >= manifest.targets.length && cursor > 0 && moreSweeps(queueSweeps, sweep)) {
+        const next = nextResidualTarget(manifest.targets, generalCoverage, 0);
+        if (next < manifest.targets.length) {
+          cursor = next;
+          sweep += 1;
+        }
       }
       const objective = manifest.targets[cursor];
       if (!objective) {
@@ -183,6 +199,7 @@ export async function runCoverageModelBacked({
         seedCoverage: initial.seedCoverage?.observations ?? null,
       });
       result.row.timing = finishTimer(timer);
+      result.row.queue_sweep = sweep;
       rows.push(result.row);
       if (result.row.status !== "model_failed") cursor += 1;
       if (result.row.status === "accepted") generalCoverage = result.generalCoverage;
@@ -204,4 +221,18 @@ export async function runCoverageModelBacked({
       fs.rmSync(path.join(runDir, "workspaces"), { recursive: true, force: true });
     }
   }
+}
+
+/** Whether another sweep over the target queue is allowed after `sweep` (0 = no limit). */
+function moreSweeps(queueSweeps, sweep) {
+  return queueSweeps === 0 || sweep < queueSweeps;
+}
+
+/** Index of the first target at or after `start` whose file still has a coverage gap. */
+function nextResidualTarget(targets, generalCoverage, start) {
+  for (let index = start; index < targets.length; index += 1) {
+    const gaps = generalCoverageForFile(generalCoverage, targets[index].filepath);
+    if (gaps.uncovered_lines.length > 0 || gaps.branch_gaps.length > 0) return index;
+  }
+  return targets.length;
 }

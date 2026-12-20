@@ -67,6 +67,7 @@ def run_command(
         stderr=subprocess.STDOUT,
     )
     timed_out = False
+    output = None
     try:
         output, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -78,6 +79,12 @@ def run_command(
                 terminate_process_tree(proc, force=timed_out)
                 if timed_out:
                     output, _ = proc.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                # The command already timed out. A killed process that is slow
+                # to exit on a loaded machine is recorded as that timeout
+                # rather than aborting the whole run.
+                if not timed_out:
+                    raise
             finally:
                 if proc.stdout is not None:
                     proc.stdout.close()

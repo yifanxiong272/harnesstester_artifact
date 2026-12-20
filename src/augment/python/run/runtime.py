@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from augment.python.acceptance import DEFAULT_ACCEPTANCE_POLICY
-from augment.python.strategy import DEFAULT_STRATEGY, is_contract_directed
+from augment.python.strategy import DEFAULT_STRATEGY, allows_context
 from augment.python.run.client import (
     chat_completion,
     message_content,
@@ -17,6 +17,7 @@ from augment.python.run.validate import (
     filter_passing_nodeids,
     run_coverage_for_nodeids,
 )
+from common.model_settings import extra_request_body
 from common.utils.python.json_io import write_json
 
 
@@ -35,6 +36,8 @@ class RunOptions:
     test_pythonpath: list[str] = field(default_factory=list)
     rounds: int = 1
     time_budget_seconds: float = 0.0
+    # Sweeps over the target queue; 0 = repeat while residual targets and budget remain.
+    queue_sweeps: int = 1
     run_id: str | None = None
     timeout: int = 90
     repair_context_requests: int = 0
@@ -45,7 +48,7 @@ class RunOptions:
     @property
     def effective_repair_context_requests(self) -> int:
         return (
-            self.repair_context_requests if is_contract_directed(self.strategy) else 0
+            self.repair_context_requests if allows_context(self.strategy) else 0
         )
 
 
@@ -63,6 +66,7 @@ class ModelSession:
         if not self.model:
             raise SystemExit("model is required for test augmentation")
         provider_access(self.provider, self.env)
+        extra_request_body(self.env)
 
     def complete_messages(
         self, messages: list[dict[str, str]], *, raw_path: Path

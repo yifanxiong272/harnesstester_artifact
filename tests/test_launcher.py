@@ -314,6 +314,8 @@ def test_python_augment_project_constraints_are_optional(tmp_path, monkeypatch, 
     options = execute.call_args.kwargs["options"]
     assert options.constraints == settings.get("constraints", [])
     assert options.strategy == strategy
+    expected_policy = "passing_subset" if strategy == "contract_directed" else "candidate_atomic"
+    assert options.acceptance_policy == expected_policy
     assert options.out_root == ROOT / "outputs" / "fixture" / "augment"
 
 

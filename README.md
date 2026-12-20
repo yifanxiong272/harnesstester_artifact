@@ -1,4 +1,6 @@
-# LLM-dependent harness (LDH)
+# HarnessTester
+
+HarnessTester tests the LLM-dependent harness (LDH) of agents, that is, the harness code with data or control dependencies on LLM outputs. [Extraction](src/llm_dependent/README.md) locates LDH code, [Augment](src/augment/README.md) generates tests for uncovered LDH code, and [Probe](src/probe/README.md) generates tests that reveal harness bugs. This repository contains the tool and the study data of the paper *Complex Agents, Shallow Tests: Demystifying and Enhancing Test Adequacy of Agent Harness in the Wild*.
 
 ## Prerequisites
 
@@ -16,7 +18,7 @@
 | --- | --- |
 | `src/` | Extraction, Augment, Probe, and their supporting tools. |
 | `resources/` | Project checkouts, workflow inputs, and historical benchmark cases. |
-| `dataset/` | Paper results, generated tests, and figures. |
+| `dataset/` | Study results, generated tests, and figures. |
 | `outputs/` | Results from your runs. |
 
 ## Paper Projects
@@ -49,10 +51,10 @@ Set credentials and generate tests using the included regions and coverage:
 ```bash
 export OPENAI_API_KEY="YOUR_API_KEY"
 python3 run.py augment --project pr-agent \
-  --time-budget-seconds 7200 --model gpt-5-mini
+  --time-budget-seconds 7200 --repair-context-requests 1 --model gpt-5-mini
 ```
 
-For one round, replace `--time-budget-seconds 7200` with `--rounds 1`. Generated tests and coverage are saved under `outputs/<project>/augment/runs/`.
+For the Agnostic variant, add `--strategy contract_agnostic`; [Augment strategies](src/augment/README.md#strategies) lists all variants. For one round, replace `--time-budget-seconds 7200` with `--rounds 1`. Results are saved under `outputs/<project>/augment/runs/`.
 
 ### Probe a Historical Case
 
@@ -102,7 +104,7 @@ node src/collect_coverage/typescript.mjs \
 ```bash
 python3 run.py augment --project my-project \
   --base-input /path/to/inputs/base_input.json \
-  --time-budget-seconds 7200 --model gpt-5-mini
+  --time-budget-seconds 7200 --repair-context-requests 1 --model gpt-5-mini
 ```
 
 ### Probe a Latest Revision

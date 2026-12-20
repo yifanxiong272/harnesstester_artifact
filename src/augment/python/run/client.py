@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from common.model_settings import extra_request_body
 from common.model_settings import message_content as message_content
 from common.model_settings import parse_env_file
 
@@ -73,6 +74,7 @@ def chat_completion(
         "model": model,
         "messages": conversation,
         "response_format": {"type": "json_object"},
+        **extra_request_body(env),
     }
     data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -93,10 +95,23 @@ def chat_completion(
             if not is_retryable_http_status(exc.code):
                 raise
             last_error = exc
-        except (TimeoutError, http.client.HTTPException, urllib.error.URLError) as exc:
+        except (
+            TimeoutError,
+            http.client.HTTPException,
+            urllib.error.URLError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as exc:
+            # A dropped streaming connection can leave a 200 body that is only
+            # keep-alive whitespace; treat it like any other transport failure.
             last_error = exc
         if attempt < retries:
             time.sleep(min(8.0, 1.5 * (attempt + 1)))
     if last_error is None:
         raise RuntimeError("model request retry loop did not execute")
-    raise last_error
+    # Transient failures that outlast the retries surface as a transport error, so
+    # the workflow records model_failed and retries the target in a later round.
+    # Non-retryable HTTP errors (auth, credits, bad request) propagate above.
+    raise ConnectionError(
+        f"model request failed after {retries + 1} attempts: {last_error!r}"
+    ) from last_error

@@ -67,7 +67,7 @@ def scripted_model(scenario, conversations, clock=None):
             if clock is not None:
                 clock.now += 2
             if scenario == "transport_retry" and self.calls == 1:
-                raise urllib.error.URLError("temporary transport failure")
+                raise ConnectionError("model request failed after 5 attempts")
             raw_path.parent.mkdir(parents=True, exist_ok=True)
             raw_path.write_text(
                 json.dumps({"response": {"usage": {"total_tokens": 2}}})
@@ -223,6 +223,100 @@ def test_budget_stops_before_next_round(tmp_path, monkeypatch):
     assert len(json.loads((output / "results.json").read_text())) == 1
 
 
+def late_model(fail_on_return=False):
+    """Cover `first` only after `second` was requested; optionally fail once on return."""
+    seen = set()
+
+    class Model:
+        def __init__(self, *args):
+            pass
+
+        def validate(self):
+            pass
+
+        def complete_messages(self, messages, *, raw_path):
+            content = messages[0]["content"]
+            suffix = re.search(r'"test_name_suffix": "(_round_\d{3})"', content)[1]
+            function = re.search(r'"qualname": "(first|second)"', content)[1]
+            returning = function == "first" and "second" in seen
+            seen.add(function)
+            if returning and fail_on_return and "failed" not in seen:
+                seen.add("failed")
+                raise urllib.error.URLError("temporary transport failure")
+            raw_path.parent.mkdir(parents=True, exist_ok=True)
+            raw_path.write_text(
+                json.dumps({"response": {"usage": {"total_tokens": 2}}})
+            )
+            body = (
+                f"    assert {function}(True) == {function + '-yes'!r}\n"
+                if function == "second" or returning
+                else "    assert True\n"
+            )
+            file = f"tests/test_generated{suffix}.py"
+            return json.dumps(
+                {
+                    "action": "propose_test",
+                    "test_file": file,
+                    "append_code": f"from pkg.mod import {function}\n\n"
+                    f"def test_ok{suffix}():\n{body}",
+                    "expected_nodeids": [f"{file}::test_ok{suffix}"],
+                    "targeted_objective_ids": [],
+                    "targeted_lines": [],
+                    "mocking_strategy": "none",
+                    "oracle": "return value",
+                }
+            )
+
+    return Model
+
+
+@pytest.mark.parametrize(
+    "queue_sweeps, fail_on_return, sweeps",
+    [
+        (1, False, [1, 1]),
+        (2, False, [1, 1, 2]),
+        (0, False, [1, 1, 2]),
+        (2, True, [1, 1, 2, 2]),
+    ],
+)
+def test_queue_sweeps_revisit_residual_targets(
+    tmp_path, monkeypatch, queue_sweeps, fail_on_return, sweeps
+):
+    project, snapshot = fixture(tmp_path)
+    for dimension in ("ldh_coverage", "general_coverage"):
+        snapshot[dimension]["files"]["pkg/mod.py"].update(
+            covered_lines=[1, 4], uncovered_lines=[2, 5]
+        )
+    monkeypatch.setattr(workflow, "ModelSession", late_model(fail_on_return))
+    output = workflow.run_augment(
+        snapshot=snapshot,
+        options=RunOptions(
+            project="fixture",
+            project_root=project,
+            out_root=tmp_path / "out",
+            model="fake",
+            provider="openai",
+            env={},
+            python=sys.executable,
+            coverage_source="pkg",
+            rounds=10,
+            timeout=10,
+            queue_sweeps=queue_sweeps,
+        ),
+    )
+    rows = json.loads((output / "results.json").read_text())
+    progress = json.loads((output / "progress.json").read_text())
+    assert progress["stop_reason"] == "target_exhausted"
+    assert [row["queue_sweep"] for row in rows] == sweeps
+    assert rows[0]["status"] != "accepted"
+    assert rows[1]["status"] == "accepted"
+    if queue_sweeps != 1:
+        assert rows[-1]["status"] == "accepted"
+        assert rows[-1]["objective_id"] == rows[0]["objective_id"]
+    if fail_on_return:
+        assert rows[2]["status"] == "model_failed"
+
+
 def test_input_paths_are_relative_to_packet(tmp_path):
     project, _ = fixture(tmp_path)
     (tmp_path / "regions.json").write_text(
@@ -285,5 +379,23 @@ def test_invalid_budget_is_rejected_before_execution(tmp_path, budget):
         time_budget_seconds=budget,
     )
     with pytest.raises(SystemExit, match="time budget"):
+        workflow.run_augment(snapshot=snapshot, options=options)
+    assert not options.out_root.exists()
+
+
+def test_negative_queue_sweeps_are_rejected(tmp_path):
+    project, snapshot = fixture(tmp_path)
+    options = RunOptions(
+        project="fixture",
+        project_root=project,
+        out_root=tmp_path / "out",
+        model="fake",
+        provider="openai",
+        env={},
+        python=sys.executable,
+        coverage_source="pkg",
+        queue_sweeps=-1,
+    )
+    with pytest.raises(SystemExit, match="queue sweeps"):
         workflow.run_augment(snapshot=snapshot, options=options)
     assert not options.out_root.exists()

@@ -58,7 +58,7 @@ def test_generation_and_repair_share_request_fields(kind):
         assert parsed["requests"][0]["end_line"] == 20
 
 
-@pytest.mark.parametrize("strategy", ["contract_directed", "contract_agnostic"])
+@pytest.mark.parametrize("strategy", ["contract_directed", "contract_agnostic", "guidance_only", "retriever_only"])
 @pytest.mark.parametrize("limit", [0, 3])
 def test_context_request_controls_remain_phase_specific(strategy, limit):
     initial = render_coverage_segment_prompt(PACKET, strategy=strategy)
@@ -68,7 +68,10 @@ def test_context_request_controls_remain_phase_specific(strategy, limit):
         context_request_limit=limit,
         strategy=strategy,
     )
-    enabled = strategy == "contract_directed"
+    guidance = strategy in ("contract_directed", "guidance_only")
+    enabled = strategy in ("contract_directed", "retriever_only")
+    assert ("You must account for agentic contracts" in initial) == guidance
+    assert ("Project-local traceback context" in repair) == enabled
     assert ('"action": "request_context"' in initial) == enabled
     assert ('"action": "request_context"' in repair) == (enabled and limit > 0)
     if enabled and limit > 0:
