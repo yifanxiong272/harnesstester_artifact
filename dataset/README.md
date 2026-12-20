@@ -4,6 +4,7 @@
 - `rq1/`: Original-suite coverage, mutation outcomes, and measured LLM-dependent harness locations.
   - `coverage.csv`: Covered and total line/branch counts for the harness and whole project.
   - `mutation.csv`: Mutant counts and score denominator.
+  - [ldh_precision_sample.csv](rq1/ldh_precision_sample.csv) and [non_ldh_sample.csv](rq1/non_ldh_sample.csv) contain 50 statements per project inside and outside the extracted regions, respectively. Each row gives a commit-pinned line range and the final label (`LDH` or `non-LDH`).
   - `<project>/`: Per-project measurement data.
     - `coverage.json`: Python executed/missing lines and edges, or TypeScript line ranges and per-line branch counts.
     - `regions.json`: Source, data-dependent, and control-dependent code locations.
@@ -22,6 +23,10 @@
   - OpenHands additionally includes `guidance_only` and `retriever_only`, each adding the named component to `strict_agnostic`.
   - `coverage.csv`: Coverage counts at 15-minute checkpoints; `ldh` and `project` identify harness and whole-project metrics. Percentage-point gain is `100 * delta / denominator`.
   - `mutation.csv`: Original and augmented mutant outcomes. Mutation-score gain is `100 * additional_killed / denominator`.
+  - [repeats.csv](rq3/repeats.csv) records LDH lines and branches covered at 120 minutes in GPT-5 mini runs 2 and 3. Run 1 is in `coverage.csv`. Baselines and totals are in [RQ1](rq1/coverage.csv).
+  - [budgets.csv](rq3/budgets.csv) gives the budget used, the LDH lines and branches added, and the additional kills of the steps completed under each token or USD cap. Tokens include input and output. USD assumes $0.25 per million input tokens and $2 per million output tokens. Blank cells indicate missing measurements. The sensitivity comparison uses the corresponding 120-minute external result for each missing metric.
+  - `backbones/` contains 120-minute `coverage.csv` and `mutation.csv` for two additional models. Each project uses the external configuration with the largest original LDH line gain alongside `ours` and `strict_agnostic`. Three PR-Agent mutants omitted from replay retain their baseline `crash` status.
+  - [ablation/coverage.csv](rq3/ablation/coverage.csv) records LDH coverage for [both single-component strategies](../src/augment/README.md#strategies) on all ten projects.
   - `tests.csv`: Generated-test index with coverage replay status, mutation test selectors, and instrumentation-specific replay conditions.
   - `tests/<project>/<method>/`: Generated test files, retaining checkout-relative paths, and required tool facades.
   - `figures/`: PNG and PDF figures.
@@ -30,9 +35,9 @@
     - `mutation_score_gain`: Mutation-score gains for all six methods.
     - `semantic_coverage_gain`: Ours' coverage transitions by RQ2 category, derived from `rq2/branches.csv` and `rq2/coverage.csv`.
     - `fine_grained_ablation`: OpenHands harness line- and branch-coverage gains for Ours, Contract-Agnostic, Guidance Only, and Retriever Only.
-- `rq4/`: Probe results and reported bugs. In the test indexes, `test` is relative to the directory containing that index, `test_file` is checkout-relative, and `failed_nodeids` lists recorded failure selectors.
+- `rq4/`: Probe results and reported bugs. Issue and repair states were checked on December 19, 2026. In the test indexes, `test` is relative to the directory containing that index, `test_file` is checkout-relative, and `failed_nodeids` lists recorded failure selectors.
   - `submitted_issues.csv`: Public issue links and recorded states, joined to `roots.csv` by `root_id`.
-  - `roots.csv`: Deduplicated public bug records, classified as `NEW` or `PREVIOUSLY_KNOWN`, with issue and repair references. Of the 122 discovered bugs, three privately reported vulnerabilities are omitted, leaving 119 public records. For new bugs, `confirmed` and `fix_progress` record upstream confirmation and an open or merged repair; both are blank for previously known bugs and for Roo Code, whose repository was archived.
+  - `roots.csv`: Deduplicated public bug records, classified as `NEW` or `PREVIOUSLY_KNOWN`, with issue and repair references. Of the 122 discovered bugs, three privately reported vulnerabilities are omitted, leaving 119 public records. For new bugs, `confirmed` and `fix_progress` record upstream confirmation and repair progress. Progress includes open repair PRs and fixes on the default branch. Both fields are blank for previously known bugs and for the archived Roo Code project.
   - `tests/`: Generated tests associated with submitted public issues, grouped by `root_id`; `index.csv` records their revisions, paths, and failure selectors.
   - `historical/`: Paired buggy/fixed-revision results; repositories and commits are specified in the [benchmark cases](../resources/benchmark/cases/).
     - `records.csv`: Retained buggy-fail/fixed-pass tests with manual test-level outcomes. `AC` identifies the benchmark defect through a valid oracle; `FP` does not satisfy that criterion. For each method, case-level R counts cases with an AC; FP counts cases with an FP and no AC.
